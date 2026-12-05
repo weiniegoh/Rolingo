@@ -4,4 +4,4 @@ joblib
 scikit-learn
 pandas
 altair
-torch==2.8.0+cpu
+torch==2.9.1+cpu
