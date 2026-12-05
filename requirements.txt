@@ -1,3 +1,7 @@
-streamlit
+--extra-index-url https://download.pytorch.org/whl/cpu
+streamlit>=1.68,<2
 joblib
 scikit-learn
+pandas
+altair
+torch==2.8.0+cpu
