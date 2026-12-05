@@ -5,3 +5,4 @@ scikit-learn
 pandas
 altair
 torch==2.9.1+cpu
+rapidfuzz==3.14.7
