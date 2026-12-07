@@ -22,7 +22,7 @@ import streamlit as st
 LSTM_LABEL = "Character LSTM"
 MODEL_EXPORTS = {
     "Logistic Regression": (
-        "stage6_model1_char_ngram_logistic.joblib",
+        "stage6_model1_logistic_dictionary.joblib",
         "Model 1 — Character N-gram + Logistic Regression",
     ),
     LSTM_LABEL: (
