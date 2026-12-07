@@ -459,7 +459,7 @@ def show_vocabulary(entries, assets):
     has_context = len(TOKEN_PATTERN.findall(entered)) > 1
     for row in matches:
         usage = row.get("example") or (entered if has_context else "")
-        usage_label = "Example sentence" if row.get("example") else "From your message"
+        usage_label = "Example sentence" if row.get("example") else "Example sentence"
         example = (
             f'<div class="rolingo-lex-example"><div class="rolingo-kicker">{usage_label}</div>'
             f'<p dir="auto">{escape(usage)}</p></div>' if usage else ""
