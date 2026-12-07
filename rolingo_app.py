@@ -529,65 +529,132 @@ def render_learner_suggestions(unmatched, entries, glossary):
         st.caption("Checked the first 20 unmatched words.")
 
 
-def start_quiz(entries):
-    choices_by_standard = {}
+def quiz_entries_by_standard(entries):
+    """Keep one reviewed entry per distinct standard form, ignoring case."""
+    by_standard = {}
+
     for entry in entries.values():
-        if entry["standard"] != entry["word"]:
-            choices_by_standard.setdefault(entry["standard"], entry)
+        word = str(entry.get("word", "")).strip()
+        standard = str(entry.get("standard", "")).strip()
+
+        if not word or not standard or word.casefold() == standard.casefold():
+            continue
+
+        by_standard.setdefault(
+            standard.casefold(),
+            {**entry, "word": word, "standard": standard},
+        )
+
+    return by_standard
+
+
+def start_quiz(entries):
+    by_standard = quiz_entries_by_standard(entries)
+    standards = list(by_standard)
+
+    if len(standards) < 2:
+        st.session_state["rolingo_quiz"] = None
+        return
+
+    old_quiz = st.session_state.get("rolingo_quiz")
+    previous_round = old_quiz.get("round", 0) if isinstance(old_quiz, dict) else 0
+
     questions = []
-    standards = list(choices_by_standard)
-    for standard in random.sample(standards, min(5, len(standards))):
-        options = random.sample([value for value in standards if value != standard], min(3, len(standards) - 1))
-        options.append(standard)
+    for answer_key in random.sample(standards, min(5, len(standards))):
+        entry = by_standard[answer_key]
+        distractor_keys = [key for key in standards if key != answer_key]
+        distractor_keys = random.sample(
+            distractor_keys,
+            min(3, len(distractor_keys)),
+        )
+
+        options = [by_standard[key]["standard"] for key in distractor_keys]
+        options.append(entry["standard"])
         random.shuffle(options)
-        questions.append((choices_by_standard[standard], options))
+
+        questions.append((entry, options))
+
     st.session_state["rolingo_quiz"] = {
-        "questions": questions, "index": 0, "score": 0, "answer": None,
-        "round": st.session_state.get("rolingo_quiz", {}).get("round", 0) + 1,
+        "questions": questions,
+        "index": 0,
+        "score": 0,
+        "answer": None,
+        "round": previous_round + 1,
     }
 
 
 def render_quiz(entries):
     st.subheader("Rojak quiz")
-    st.caption("Choose the standard Malay form for each Rojak word.")
-    if len({entry["standard"] for entry in entries.values() if entry["standard"] != entry["word"]}) < 2:
+    st.caption("Choose the standard form for each reviewed Rojak word.")
+
+    by_standard = quiz_entries_by_standard(entries)
+    if len(by_standard) < 2:
         st.info("Add at least two reviewed vocabulary entries with different standard forms to start a quiz.")
         return
+
+    st.button(
+        "New quiz" if st.session_state.get("rolingo_quiz") else "Start quiz",
+        key="start_quiz",
+        icon=":material/quiz:",
+        on_click=start_quiz,
+        args=(entries,),
+    )
+
     quiz = st.session_state.get("rolingo_quiz")
-    if st.button("New quiz" if quiz else "Start quiz", key="start_quiz", icon=":material/quiz:", on_click=start_quiz, args=(entries,)):
-        quiz = st.session_state["rolingo_quiz"]
     if not quiz:
         return
 
     total = len(quiz["questions"])
     index = quiz["index"]
     answered = index + int(quiz["answer"] is not None)
-    st.progress(answered / total, text=f"Answered {answered} of {total} · Score {quiz['score']}/{total}")
+    st.progress(
+        answered / total,
+        text=f"Answered {answered} of {total} · Score {quiz['score']}/{total}",
+    )
 
     if index == total:
-        st.markdown('<div class="rolingo-celebrate" aria-hidden="true">✦</div>', unsafe_allow_html=True)
+        st.markdown(
+            '<div class="rolingo-celebrate" aria-hidden="true">✦</div>',
+            unsafe_allow_html=True,
+        )
         st.success(f"Quiz complete! You got {quiz['score']} out of {total} correct.")
         return
 
     entry, options = quiz["questions"][index]
-    st.subheader(f"What is the standard Malay form of “{entry['word']}”?")
+    st.subheader(f"What is the standard form of “{entry['word']}”?")
+
     if quiz["answer"] is None:
-        selected = st.radio("Answer", options, index=None, key=f"quiz_answer_{quiz['round']}_{index}")
+        selected = st.radio(
+            "Answer",
+            options,
+            index=None,
+            key=f"quiz_answer_{quiz['round']}_{index}",
+        )
+
         if st.button("Check answer", type="primary", icon=":material/check:"):
             if selected is None:
                 st.warning("Choose an answer first.")
             else:
                 quiz["answer"] = selected
-                quiz["score"] += int(selected == entry["standard"])
+                quiz["score"] += int(
+                    selected.casefold() == entry["standard"].casefold()
+                )
                 st.rerun()
         return
 
-    if quiz["answer"] == entry["standard"]:
+    if quiz["answer"].casefold() == entry["standard"].casefold():
         st.success(f"Correct! {entry['word']} → {entry['standard']}")
     else:
         st.info(f"You chose {quiz['answer']}. The answer is {entry['standard']}.")
-    st.text(entry["meaning"])
-    if st.button("See score" if index + 1 == total else "Next question", key="next_question", type="primary", icon=":material/arrow_forward:"):
+
+    st.caption(f"Meaning: {entry['meaning']}")
+
+    if st.button(
+        "See score" if index + 1 == total else "Next question",
+        key="next_question",
+        type="primary",
+        icon=":material/arrow_forward:",
+    ):
         quiz["index"] += 1
         quiz["answer"] = None
         st.rerun()
