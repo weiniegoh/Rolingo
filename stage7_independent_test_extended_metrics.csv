@@ -1,7 +1,0 @@
-﻿Model,Input Condition,Total,Accuracy (%),Macro Precision (%),Macro Recall (%),Macro F1 (%),Weighted Precision (%),Weighted Recall (%),Weighted F1 (%)
-Model 1 — Character N-gram + Logistic Regression,Without Dictionary Preprocessing,321,58.88,44.04,48.97,44.81,54.23,58.88,54.58
-Model 1 — Character N-gram + Logistic Regression,With Dictionary Preprocessing,321,52.65,41.27,46.15,42.29,47.94,52.65,48.78
-Model 2 — Character-Level LSTM Encoder-Decoder,Without Dictionary Preprocessing,321,57.32,48.78,46.57,47.11,71.96,57.32,59.32
-Model 2 — Character-Level LSTM Encoder-Decoder,With Dictionary Preprocessing,321,75.7,54.7,53.88,54.05,78.58,75.7,76.72
-Model 3 — Character N-gram + Linear SVM,Without Dictionary Preprocessing,321,69.78,51.95,51.52,51.42,72.63,69.78,70.62
-Model 3 — Character N-gram + Linear SVM,With Dictionary Preprocessing,321,58.57,48.43,48.35,48.15,60.13,58.57,58.97
