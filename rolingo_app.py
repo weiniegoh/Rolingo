@@ -220,10 +220,7 @@ def predict_model(label, words, path):
         return predict_lstm(words, path)
 
     model = load_edit_model(str(path), path.stat().st_mtime_ns)
-    return [
-        apply_edit_action(word, action)
-        for word, action in zip(words, model.predict(words), strict=True)
-    ]
+    return [str(prediction).strip() for prediction in model.predict(words)]
 
 
 def apply_edit_action(word: str, action: str) -> str:
