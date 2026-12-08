@@ -1628,4 +1628,131 @@ def render_lemmatize(assets):
                 for label in selected:
                     path = locate_model_export(label)
                     if path is None:
-                        st.info(f"Upload
+                        st.info(f"Upload {MODEL_EXPORTS[label][0]} beside the app to enable {label}.")
+                        continue
+                    try:
+                        results[label] = predict_model(label, words, path)
+                    except ImportError:
+                        st.error(f"{label} needs its Python dependencies. Check requirements.txt.")
+                    except (OSError, ValueError, TypeError, EOFError, RuntimeError, KeyError, UnpicklingError):
+                        st.error(f"{label} could not run. Check that its Colab export and package versions match.")
+
+                st.session_state["lemma_results"] = results
+                st.session_state["lemma_result_input"] = (entered, selected, condition)
+
+    if "lemma_results" in st.session_state:
+        saved_text, saved_selected, saved_condition = st.session_state["lemma_result_input"]
+        render_predictions(saved_text, st.session_state["lemma_results"], assets, saved_condition)
+
+
+def render_learner(assets):
+    entries = learner_entries(assets)
+    view = st.session_state.setdefault("rolingo_learner_view", "Word lookup")
+    st.markdown(
+        """
+        <section class="rolingo-hero learner">
+            <h1>Learn Rojak</h1>
+            <p>Explore words from everyday messages, then practise the ones you want to remember.</p>
+        </section>
+        """,
+        unsafe_allow_html=True,
+    )
+    with st.container(key="study_navigation"):
+        lookup, quiz = st.columns(2)
+        for column, mode, title in (
+            (lookup, "Word lookup", "Look Up Words"), (quiz, "Quiz", "Practice")
+        ):
+            column.button(
+                title, key=f"study_view_{mode}", width="stretch",
+                type="primary" if view == mode else "secondary",
+                on_click=select_navigation, args=("rolingo_learner_view", mode),
+            )
+
+    if view == "Word lookup":
+        show_vocabulary(entries, assets)
+    else:
+        render_quiz(entries)
+
+
+def select_navigation(state_key, selection):
+    st.session_state[state_key] = selection
+
+
+def open_home_tool(page, learning_mode=None):
+    select_navigation("rolingo_active_page", page)
+    if learning_mode is not None:
+        select_navigation("rolingo_learner_view", learning_mode)
+
+
+def render_home():
+    st.markdown(
+        """
+        <section class="rolingo-tool-intro">
+            <h1>Understand and practise Malaysian Rojak</h1>
+            <p>Explore everyday words, see how they change, and practise what you learn.</p>
+        </section>
+        """,
+        unsafe_allow_html=True,
+    )
+    cards = (
+        ("Lemmatize", None, "home_card_lemma", ":material/text_fields:", "Lemmatize Text",
+         "Find base forms and get next-word suggestions."),
+        ("Learner", "Word lookup", "home_card_vocabulary", ":material/menu_book:", "Look Up Words",
+         "Explore meanings, standard forms, and examples."),
+        ("Learner", "Quiz", "home_card_quiz", ":material/quiz:", "Take a Quiz",
+         "Practise five words in a quick flashcard round."),
+        ("Results", None, "home_card_results", ":material/bar_chart:", "Model Results",
+         "Compare accuracy, precision, recall, and F1."),
+    )
+    with st.container(key="home_cards"):
+        columns = st.columns(len(cards))
+        for column, card in zip(columns, cards, strict=True):
+            page, learning_mode, key, icon, title, description = card
+            column.button(
+                f"**{title}**  \n{description}",
+                icon=icon,
+                key=key,
+                width="stretch",
+                on_click=open_home_tool,
+                args=(page, learning_mode),
+            )
+
+
+st.set_page_config(page_title="Rolingo", page_icon="🌱", layout="wide")
+st.markdown(PAGE_STYLE, unsafe_allow_html=True)
+
+if "rolingo_active_page" not in st.session_state:
+    st.session_state["rolingo_active_page"] = "Home"
+
+navigation = (
+    ("Home", "Home"),
+    ("Lemmatize", "Lemmatize"),
+    ("Learner", "Learn"),
+    ("Results", "Model Results"),
+)
+with st.container(key="main_navigation"):
+    brand, *columns = st.columns([1.55, 1, 1, 1, 1.25], gap="small")
+    brand.markdown(
+        '<div class="rolingo-brand"><span class="rolingo-mark" aria-hidden="true">R</span> Rolingo</div>',
+        unsafe_allow_html=True,
+    )
+    for column, (page_name, label) in zip(columns, navigation, strict=True):
+        column.button(
+            label,
+            key=f"nav_{page_name.lower()}",
+            type="primary" if st.session_state["rolingo_active_page"] == page_name else "secondary",
+            width="stretch",
+            on_click=select_navigation,
+            args=("rolingo_active_page", page_name),
+        )
+
+page = st.session_state["rolingo_active_page"]
+if page == "Home":
+    render_home()
+elif page == "Lemmatize":
+    render_lemmatize(project_assets())
+elif page == "Learner":
+    with st.container(key="rolingo_study"):
+        render_learner(project_assets())
+else:
+    render_results(project_assets())
