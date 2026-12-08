@@ -843,37 +843,79 @@ def _read_score_export(filename, accuracy_column):
 
 
 def show_grouped_model_table(frame):
-    """Keep each model's display rows together under a single heading."""
+    """Group result rows by model and, when available, by input condition."""
     if frame.empty:
         st.caption("No rows match the selected filters.")
         return
 
-    columns = [column for column in frame.columns if column != "Model"]
-    numeric = {column for column in columns if pd.api.types.is_numeric_dtype(frame[column])}
-    headers = "".join(f'<th scope="col">{escape(column)}</th>' for column in ["Model", *columns])
-    groups = []
-    for model, group in frame.groupby("Model", sort=False, dropna=False):
-        body = []
-        for index, row in enumerate(group[columns].itertuples(index=False, name=None)):
-            heading = ""
-            if index == 0:
-                label = "" if pd.isna(model) else escape(str(model))
-                heading = f'<th scope="rowgroup" rowspan="{len(group)}">{label}</th>'
-            cells = []
-            for column, value in zip(columns, row, strict=True):
-                if pd.isna(value):
-                    value = "—"
-                elif isinstance(value, float):
-                    value = f"{value:.2f}"
-                style = ' class="result-number"' if column in numeric else ""
-                cells.append(f'<td{style}>{escape(str(value))}</td>')
-            body.append(f'<tr>{heading}{"".join(cells)}</tr>')
-        groups.append(f'<tbody>{"".join(body)}</tbody>')
+    condition_column = next(
+        (name for name in ("Input condition", "Input Condition") if name in frame.columns),
+        None,
+    )
+    group_columns = ["Model"]
+    if condition_column:
+        group_columns.append(condition_column)
+
+    data_columns = [column for column in frame.columns if column not in group_columns]
+    numeric_columns = {
+        column for column in data_columns
+        if pd.api.types.is_numeric_dtype(frame[column])
+    }
+
+    headers = "".join(
+        f'<th scope="col">{escape(str(column))}</th>'
+        for column in [*group_columns, *data_columns]
+    )
+    model_blocks = []
+
+    for model, model_rows in frame.groupby("Model", sort=False, dropna=False):
+        if condition_column:
+            condition_groups = list(
+                model_rows.groupby(condition_column, sort=False, dropna=False)
+            )
+            condition_order = {"Without dictionary": 0, "With dictionary": 1}
+            condition_groups.sort(
+                key=lambda pair: condition_order.get(str(pair[0]), 2)
+            )
+        else:
+            condition_groups = [(None, model_rows)]
+
+        rows = []
+        for condition, condition_rows in condition_groups:
+            for index, row in enumerate(
+                condition_rows[data_columns].itertuples(index=False, name=None)
+            ):
+                cells = []
+
+                if not rows:
+                    cells.append(
+                        f'<th scope="rowgroup" rowspan="{len(model_rows)}">'
+                        f'{escape(str(model))}</th>'
+                    )
+
+                if condition_column and index == 0:
+                    label = "—" if pd.isna(condition) else escape(str(condition))
+                    cells.append(
+                        f'<td rowspan="{len(condition_rows)}" style="vertical-align: top;">'
+                        f'{label}</td>'
+                    )
+
+                for column, value in zip(data_columns, row, strict=True):
+                    if pd.isna(value):
+                        value = "—"
+                    elif isinstance(value, float):
+                        value = f"{value:.2f}"
+                    css = ' class="result-number"' if column in numeric_columns else ""
+                    cells.append(f'<td{css}>{escape(str(value))}</td>')
+
+                rows.append(f'<tr>{"".join(cells)}</tr>')
+
+        model_blocks.append(f'<tbody>{"".join(rows)}</tbody>')
 
     st.markdown(
         '<div class="rolingo-table rolingo-grouped-results" role="region" '
-        'aria-label="Results grouped by model" tabindex="0">'
-        f'<table><thead><tr>{headers}</tr></thead>{"".join(groups)}</table></div>',
+        'aria-label="Results grouped by model and input condition" tabindex="0">'
+        f'<table><thead><tr>{headers}</tr></thead>{"".join(model_blocks)}</table></div>',
         unsafe_allow_html=True,
     )
 
