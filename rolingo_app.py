@@ -67,7 +67,7 @@ PAGE_STYLE = """
 [data-testid="stAppViewContainer"] .block-container { max-width: 1180px; padding: 2.2rem 1.5rem 4rem; }
 .rolingo-brand {
     display: flex; align-items: center; gap: .65rem;
-    font-size: 1.65rem; line-height: 1.1; font-weight: 850;
+    font-size: 2.50rem; line-height: 1.1; font-weight: 850;
     letter-spacing: -.04em; color: #172d2d; min-height: 2.8rem;
 }
 .rolingo-mark {
