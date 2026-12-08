@@ -17,7 +17,6 @@ import altair as alt
 import joblib
 import pandas as pd
 import streamlit as st
-import streamlit.components.v1 as components
 
 
 LSTM_LABEL = "Character LSTM"
@@ -211,6 +210,13 @@ PAGE_STYLE = """
 .rolingo-sentence p { white-space: pre-wrap; margin: .45rem 0 0; line-height: 1.7; font-size: clamp(1.05rem, 3.2vw, 1.3rem); color: #182d25; }
 .rolingo-reviewed { border-radius: .32rem; background: #d7f0de; color: #174735; padding: .12em .24em; font-weight: 650; }
 .rolingo-unverified { border-radius: .32rem; background: #fff0ce; color: #684407; padding: .12em .24em; border-bottom: 1px dotted #9a610c; }
+.rolingo-ghost-lemma {
+    color: rgba(24, 45, 37, 0.42);
+    font-weight: 500;
+    font-size: 0.92em;
+    margin-left: 0.22em;
+    user-select: none;
+}
 .rolingo-highlight-key { display: flex; flex-wrap: wrap; gap: .55rem 1.1rem; margin: .55rem 0 1rem; color: #31473c; font-size: .92rem; }
 .rolingo-grouped-results table { width: 100%; }
 .rolingo-grouped-results th[scope="rowgroup"] { vertical-align: top; background: #f7faf8; font-weight: 700; }
@@ -526,12 +532,6 @@ def text_with_suggestion(text: str, word: str) -> str:
     cleaned = text.rstrip(" \t\r\n")
     if not cleaned:
         return word + " "
-    if not text[-1].isspace():
-        parts = re.split(r"(\s+)", cleaned)
-        last_token = parts[-1].casefold()
-        if word.casefold().startswith(last_token) and len(word) > len(last_token):
-            parts[-1] = word
-            return "".join(parts) + " "
     return cleaned + " " + word + " "
 
 
@@ -543,226 +543,15 @@ def append_suggestion(word: str):
 
 
 def recommend_words(text, recommendations):
-    """Use the same two-word backoff and ranking evaluated in Colab Stage 8.2, with prefix filtering."""
+    """Use the same two-word backoff and ranking evaluated in Colab Stage 8.2."""
     segment = CONTEXT_BOUNDARY.split(text.casefold())[-1]
     words = TOKEN_PATTERN.findall(segment)
-
-    typing_prefix = bool(segment) and not segment[-1].isspace() and bool(words)
-    prefix = words[-1] if typing_prefix else ""
-    context_words = words[:-1] if typing_prefix else words
-
-    for size in range(min(2, len(context_words)), -1, -1):
-        context = " ".join(context_words[-size:]) if size else ""
+    for size in range(min(2, len(words)), -1, -1):
+        context = " ".join(words[-size:]) if size else ""
         candidates = recommendations.get(context)
         if isinstance(candidates, list) and candidates:
-            valid = [w for w in candidates if isinstance(w, str)]
-            if prefix:
-                matched = [w for w in valid if w.casefold().startswith(prefix) and len(w) > len(prefix)]
-                if matched:
-                    return matched[:3]
-            else:
-                return valid[:3]
+            return [word for word in candidates if isinstance(word, str)][:3]
     return []
-
-
-def render_inline_ghost_editor(text: str, recommendations: dict):
-    """Custom inline ghost-text editor with Tab-key completion."""
-    recs_json = json.dumps(recommendations, ensure_ascii=False)
-    text_json = json.dumps(text, ensure_ascii=False)
-    html_code = f"""
-    <!DOCTYPE html>
-    <html>
-    <head>
-    <meta charset="utf-8">
-    <style>
-      * {{ box-sizing: border-box; margin: 0; padding: 0; }}
-      body {{ font-family: "Source Sans Pro", -apple-system, BlinkMacSystemFont, sans-serif; background: transparent; }}
-      .label-row {{
-        display: flex; justify-content: space-between; align-items: center;
-        margin-bottom: 6px; font-size: 14px; color: #182d25; font-weight: 500;
-      }}
-      .hint-badge {{
-        font-size: 12px; color: #205f48; background: #e7f5ed;
-        padding: 2px 8px; border-radius: 12px; border: 1px solid #b6dcc4;
-      }}
-      .editor-wrapper {{
-        position: relative;
-        width: 100%;
-        height: 132px;
-        background: #ffffff;
-        border: 1.5px solid #adc0b4;
-        border-radius: 12px;
-        overflow: hidden;
-        transition: border-color 0.15s;
-      }}
-      .editor-wrapper:focus-within {{
-        border-color: #205f48;
-        box-shadow: 0 0 0 1px #205f48;
-      }}
-      .shared-layer {{
-        position: absolute;
-        top: 0; left: 0; right: 0; bottom: 0;
-        width: 100%; height: 100%;
-        padding: 12px 14px;
-        font-family: inherit;
-        font-size: 16px;
-        line-height: 1.55;
-        letter-spacing: normal;
-        word-wrap: break-word;
-        white-space: pre-wrap;
-        overflow-y: auto;
-        border: none;
-      }}
-      #backdrop {{
-        color: transparent;
-        pointer-events: none;
-        z-index: 1;
-      }}
-      .ghost-text {{
-        color: #94a3b8;
-        opacity: 0.75;
-      }}
-      #editor {{
-        background: transparent;
-        color: #182d25;
-        caret-color: #182d25;
-        resize: none;
-        outline: none;
-        z-index: 2;
-      }}
-      #editor::placeholder {{ color: #53645b; opacity: 1; }}
-      .footer-bar {{
-        display: flex; justify-content: space-between; align-items: center;
-        margin-top: 6px; font-size: 12.5px; color: #53645b;
-      }}
-      #tab-pill {{
-        display: none;
-        background: #e8f8ed; color: #174735; border: 1px solid #91ac9e;
-        border-radius: 6px; padding: 2px 8px; font-size: 12px; cursor: pointer;
-        font-weight: 600;
-      }}
-      #tab-pill:hover {{ background: #d7f0de; }}
-    </style>
-    </head>
-    <body>
-      <div class="label-row">
-        <span>Rojak text</span>
-        <span class="hint-badge">Press <b>Tab</b> to accept inline suggestion</span>
-      </div>
-      <div class="editor-wrapper">
-        <div id="backdrop" class="shared-layer"></div>
-        <textarea id="editor" class="shared-layer" maxlength="{MAX_INPUT_CHARS}" placeholder="Type or paste a word, phrase or sentence…"></textarea>
-      </div>
-      <div class="footer-bar">
-        <span id="status-tip">Type to see inline ghost completion (e.g. "aku nak s...")</span>
-        <button id="tab-pill" type="button">Tab ⇥ Complete</button>
-      </div>
-
-      <script>
-        const recs = {recs_json};
-        const initialText = {text_json};
-        const editor = document.getElementById("editor");
-        const backdrop = document.getElementById("backdrop");
-        const tabPill = document.getElementById("tab-pill");
-        let currentGhost = "";
-        let syncTimer = null;
-
-        editor.value = initialText;
-
-        function escapeHtml(str) {{
-          return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-        }}
-
-        function getGhostCompletion(val) {{
-          if (!val) return "";
-          if (editor.selectionStart !== val.length || editor.selectionEnd !== val.length) return "";
-
-          const segments = val.toLowerCase().split(/[.!?;\\n]+/);
-          const seg = segments[segments.length - 1];
-          const tokens = seg.match(/\\d+(?:[.,]\\d+)+|[^\\W_]+(?:[-'’][^\\W_]+)*/gu) || [];
-          const endsWithSpace = /\\s$/.test(seg);
-
-          if (!endsWithSpace && tokens.length > 0) {{
-            const prefix = tokens[tokens.length - 1];
-            const ctxTokens = tokens.slice(0, -1);
-            for (let size = Math.min(2, ctxTokens.length); size >= 0; size--) {{
-              const ctx = size > 0 ? ctxTokens.slice(-size).join(" ") : "";
-              const cands = recs[ctx] || [];
-              const match = cands.find(w => w.toLowerCase().startsWith(prefix) && w.length > prefix.length);
-              if (match) return match.slice(prefix.length);
-            }}
-          }} else if (endsWithSpace && tokens.length > 0) {{
-            for (let size = Math.min(2, tokens.length); size >= 0; size--) {{
-              const ctx = size > 0 ? tokens.slice(-size).join(" ") : "";
-              const cands = recs[ctx] || [];
-              if (cands.length > 0) return cands[0];
-            }}
-          }}
-          return "";
-        }}
-
-        function updateBackdrop() {{
-          const val = editor.value;
-          currentGhost = getGhostCompletion(val);
-          backdrop.innerHTML = escapeHtml(val) + (currentGhost ? '<span class="ghost-text">' + escapeHtml(currentGhost) + '</span>' : "");
-          backdrop.scrollTop = editor.scrollTop;
-          if (currentGhost) {{
-            tabPill.style.display = "inline-block";
-            tabPill.textContent = "Tab ⇥ +" + currentGhost;
-          }} else {{
-            tabPill.style.display = "none";
-          }}
-        }}
-
-        function syncToStreamlit() {{
-          const parentDoc = window.parent.document;
-          const hiddenBox = parentDoc.querySelector('textarea[aria-label="rojak_sync_bridge"]');
-          if (hiddenBox && hiddenBox.value !== editor.value) {{
-            const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value").set;
-            nativeSetter.call(hiddenBox, editor.value);
-            hiddenBox.dispatchEvent(new Event("input", {{ bubbles: true }}));
-          }}
-        }}
-
-        function acceptGhost() {{
-          if (!currentGhost) return false;
-          editor.value = editor.value + currentGhost + " ";
-          updateBackdrop();
-          syncToStreamlit();
-          return true;
-        }}
-
-        editor.addEventListener("input", () => {{
-          updateBackdrop();
-          clearTimeout(syncTimer);
-          syncTimer = setTimeout(syncToStreamlit, 250);
-        }});
-
-        editor.addEventListener("scroll", () => {{
-          backdrop.scrollTop = editor.scrollTop;
-        }});
-
-        editor.addEventListener("click", updateBackdrop);
-        editor.addEventListener("keyup", updateBackdrop);
-
-        editor.addEventListener("keydown", (e) => {{
-          if (e.key === "Tab" && currentGhost) {{
-            e.preventDefault();
-            acceptGhost();
-          }}
-        }});
-
-        tabPill.addEventListener("click", () => {{
-          editor.focus();
-          acceptGhost();
-        }});
-
-        updateBackdrop();
-      </script>
-    </body>
-    </html>
-    """
-    components.html(html_code, height=195)
 
 
 def render_recommendations(text, assets):
@@ -786,7 +575,7 @@ def render_recommendations(text, assets):
             )
     else:
         st.caption("No suggestions for this text.")
-    st.caption("Press Tab inside the box to accept inline gray completion, or click a word below to add it on the same line.")
+    st.caption("Press Ctrl+Enter or click outside the text box to refresh. Click a word to add it on the same line.")
 
 
 def show_vocabulary(entries, assets):
@@ -1682,6 +1471,26 @@ def sentence_markup(text, matches, words, statuses=None):
     return "".join(chunks)
 
 
+def inline_ghost_sentence_markup(text, matches, predicted_words, statuses=None):
+    """Render each original token followed inline on the same line by its translucent ghost lemma."""
+    chunks = []
+    offset = 0
+    for index, (match, word) in enumerate(zip(matches, predicted_words, strict=True)):
+        chunks.append(escape(text[offset:match.start()]))
+        source_token = match.group()
+        rendered_lemma = escape(retain_case(source_token, word))
+        status = statuses[index] if statuses is not None else "unchanged"
+        ghost_span = f'<span class="rolingo-ghost-lemma">[{rendered_lemma}]</span>'
+        if status != "unchanged":
+            title = "Unverified model change" if status == "unverified" else "Matches preprocessing or a reviewed form"
+            chunks.append(f'<mark class="rolingo-{status}" title="{title}">{escape(source_token)}</mark>{ghost_span}')
+        else:
+            chunks.append(f'{escape(source_token)}{ghost_span}')
+        offset = match.end()
+    chunks.append(escape(text[offset:]))
+    return "".join(chunks)
+
+
 @st.cache_resource(show_spinner=False)
 def get_full_normaliser(path: str, modified_at: int):
     from rolingo_preprocessing import load_colab_normaliser
@@ -1714,7 +1523,7 @@ def render_predictions(text, results, assets, condition):
         f'<p dir="auto">{sentence_markup(text, matches, forms)}</p></section></div>',
         unsafe_allow_html=True,
     )
-    st.caption("This display preserves the original punctuation. The model output below shows predicted lemmas.")
+    st.caption("This display preserves the original punctuation. Translucent inline brackets show predicted lemmas alongside each word.")
     st.markdown(
         '<div class="rolingo-highlight-key">'
         '<span><mark class="rolingo-reviewed">Green</mark> Matches the normalisation output or a reviewed lemma.</span>'
@@ -1754,8 +1563,8 @@ def render_predictions(text, results, assets, condition):
         with tab:
             st.markdown(f"### {escape(model)}")
             st.markdown(
-                f'<section class="rolingo-sentence model"><div class="rolingo-kicker">Predicted sentence</div>'
-                f'<p dir="auto">{sentence_markup(text, matches, results[model], model_statuses[model])}</p></section>',
+                f'<section class="rolingo-sentence model"><div class="rolingo-kicker">Predicted sentence (inline ghost lemma)</div>'
+                f'<p dir="auto">{inline_ghost_sentence_markup(text, matches, results[model], model_statuses[model])}</p></section>',
                 unsafe_allow_html=True,
             )
             if "unverified" in model_statuses[model]:
@@ -1777,25 +1586,8 @@ def render_lemmatize(assets):
         unsafe_allow_html=True,
     )
 
-    if "lemma_input" not in st.session_state:
-        st.session_state["lemma_input"] = st.session_state.get("lemma_draft", "")
-
-    st.button("Try an example", icon=":material/lightbulb:", key="lemma_example", on_click=set_example, args=("lemma",))
-    render_inline_ghost_editor(st.session_state["lemma_input"], assets.get("recommendations", {}))
-
-    st.markdown(
-        '<style>div[data-testid="stTextArea"]:has(textarea[aria-label="rojak_sync_bridge"]) { display: none !important; }</style>',
-        unsafe_allow_html=True,
-    )
-    entered = st.text_area(
-        "rojak_sync_bridge",
-        key="lemma_input",
-        label_visibility="collapsed",
-        on_change=remember_input,
-        args=("lemma",),
-    )
+    entered = text_input("lemma", "Rojak text", "Type or paste a word, phrase or sentence…")
     render_recommendations(entered, assets)
-
     selected = st.multiselect("Models", list(MODEL_EXPORTS), default=list(MODEL_EXPORTS))
     resource = locate_export(PREPROCESSING_FILE)
     conditions = ["With dictionary", "Without dictionary"]
@@ -1836,130 +1628,4 @@ def render_lemmatize(assets):
                 for label in selected:
                     path = locate_model_export(label)
                     if path is None:
-                        st.info(f"Upload {MODEL_EXPORTS[label][0]} beside the app to enable {label}.")
-                        continue
-                    try:
-                        results[label] = predict_model(label, words, path)
-                    except ImportError:
-                        st.error(f"{label} needs its Python dependencies. Check requirements.txt.")
-                    except (OSError, ValueError, TypeError, EOFError, RuntimeError, KeyError, UnpicklingError):
-                        st.error(f"{label} could not run. Check that its Colab export and package versions match.")
-
-                st.session_state["lemma_results"] = results
-                st.session_state["lemma_result_input"] = (entered, selected, condition)
-
-    if st.session_state.get("lemma_result_input") == (entered, selected, condition):
-        render_predictions(entered, st.session_state["lemma_results"], assets, condition)
-
-
-def render_learner(assets):
-    entries = learner_entries(assets)
-    view = st.session_state.setdefault("rolingo_learner_view", "Word lookup")
-    st.markdown(
-        """
-        <section class="rolingo-hero learner">
-            <h1>Learn Rojak</h1>
-            <p>Explore words from everyday messages, then practise the ones you want to remember.</p>
-        </section>
-        """,
-        unsafe_allow_html=True,
-    )
-    with st.container(key="study_navigation"):
-        lookup, quiz = st.columns(2)
-        for column, mode, title in (
-            (lookup, "Word lookup", "Look Up Words"), (quiz, "Quiz", "Practice")
-        ):
-            column.button(
-                title, key=f"study_view_{mode}", width="stretch",
-                type="primary" if view == mode else "secondary",
-                on_click=select_navigation, args=("rolingo_learner_view", mode),
-            )
-
-    if view == "Word lookup":
-        show_vocabulary(entries, assets)
-    else:
-        render_quiz(entries)
-
-
-def select_navigation(state_key, selection):
-    st.session_state[state_key] = selection
-
-
-def open_home_tool(page, learning_mode=None):
-    select_navigation("rolingo_active_page", page)
-    if learning_mode is not None:
-        select_navigation("rolingo_learner_view", learning_mode)
-
-
-def render_home():
-    st.markdown(
-        """
-        <section class="rolingo-tool-intro">
-            <h1>Understand and practise Malaysian Rojak</h1>
-            <p>Explore everyday words, see how they change, and practise what you learn.</p>
-        </section>
-        """,
-        unsafe_allow_html=True,
-    )
-    cards = (
-        ("Lemmatize", None, "home_card_lemma", ":material/text_fields:", "Lemmatize Text",
-         "Find base forms and get next-word suggestions."),
-        ("Learner", "Word lookup", "home_card_vocabulary", ":material/menu_book:", "Look Up Words",
-         "Explore meanings, standard forms, and examples."),
-        ("Learner", "Quiz", "home_card_quiz", ":material/quiz:", "Take a Quiz",
-         "Practise five words in a quick flashcard round."),
-        ("Results", None, "home_card_results", ":material/bar_chart:", "Model Results",
-         "Compare accuracy, precision, recall, and F1."),
-    )
-    with st.container(key="home_cards"):
-        columns = st.columns(len(cards))
-        for column, card in zip(columns, cards, strict=True):
-            page, learning_mode, key, icon, title, description = card
-            column.button(
-                f"**{title}**  \n{description}",
-                icon=icon,
-                key=key,
-                width="stretch",
-                on_click=open_home_tool,
-                args=(page, learning_mode),
-            )
-
-
-st.set_page_config(page_title="Rolingo", page_icon="🌱", layout="wide")
-st.markdown(PAGE_STYLE, unsafe_allow_html=True)
-
-if "rolingo_active_page" not in st.session_state:
-    st.session_state["rolingo_active_page"] = "Home"
-
-navigation = (
-    ("Home", "Home"),
-    ("Lemmatize", "Lemmatize"),
-    ("Learner", "Learn"),
-    ("Results", "Model Results"),
-)
-with st.container(key="main_navigation"):
-    brand, *columns = st.columns([1.55, 1, 1, 1, 1.25], gap="small")
-    brand.markdown(
-        '<div class="rolingo-brand"><span class="rolingo-mark" aria-hidden="true">R</span> Rolingo</div>',
-        unsafe_allow_html=True,
-    )
-    for column, (page_name, label) in zip(columns, navigation, strict=True):
-        column.button(
-            label,
-            key=f"nav_{page_name.lower()}",
-            type="primary" if st.session_state["rolingo_active_page"] == page_name else "secondary",
-            width="stretch",
-            on_click=select_navigation,
-            args=("rolingo_active_page", page_name),
-        )
-
-page = st.session_state["rolingo_active_page"]
-if page == "Home":
-    render_home()
-elif page == "Lemmatize":
-    render_lemmatize(project_assets())
-elif page == "Learner":
-    with st.container(key="rolingo_study"):
-        render_learner(project_assets())
-else:
-    render_results(project_assets())
+                        st.info(f"Upload
