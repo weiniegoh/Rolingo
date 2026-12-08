@@ -1504,7 +1504,7 @@ def render_predictions(text, results, assets, condition):
     )
 
     st.subheader("Prediction results")
-    st.caption("Each model gives its own prediction. Use the Comparison tab to see where they agree.")
+    st.markdown('<p class="rolingo-nav-caption">Open a model tab to view its output, or use Comparison to review all models together.</p>', unsafe_allow_html=True)
     result_tabs = st.tabs(["Comparison", *model_labels])
     with result_tabs[0]:
         st.markdown("### Word-by-word comparison")
@@ -1559,22 +1559,17 @@ def render_lemmatize(assets):
 
     entered = text_input("lemma", "Rojak text", "Type or paste a word, phrase or sentence…")
     render_recommendations(entered, assets)
-    selected = list(MODEL_EXPORTS)
+    selected = st.multiselect("Models", list(MODEL_EXPORTS), default=list(MODEL_EXPORTS))
     resource = locate_export(PREPROCESSING_FILE)
     conditions = ["With dictionary", "Without dictionary"]
     if resource is not None:
         conditions.append("Full normalisation")
-
-    with st.expander("Advanced: Compare preprocessing"):
-        condition = st.selectbox(
-            "Model input", conditions, index=0, key="lemma_input_condition"
-        )
-        st.caption(
-            "Without dictionary and With dictionary match the offline test conditions. "
-            "Full normalisation is an additional live mode."
-        )
-
-    st.caption(f"Preprocessing: {condition}")
+    condition = st.selectbox("Model input", conditions, key="lemma_input_condition")
+    st.caption(
+        "Full normalisation is an extra live mode."
+        if condition == "Full normalisation"
+        else "This input mode matches the corresponding offline benchmark."
+    )
 
     if st.button("Lemmatize text", type="primary", icon=":material/auto_fix_high:"):
         st.session_state.pop("lemma_results", None)
@@ -1582,6 +1577,8 @@ def render_lemmatize(assets):
         tokens = [match.group() for match in matches]
         if not tokens:
             st.warning("Enter at least one word to lemmatize.")
+        elif not selected:
+            st.warning("Choose at least one model.")
         else:
             with st.spinner("Finding base forms…"):
                 try:
