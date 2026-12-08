@@ -9,7 +9,6 @@ The Results panel calculates macro and weighted Precision, Recall and F1 from `s
 import json
 import random
 import re
-from collections import Counter
 from html import escape
 from pathlib import Path
 from pickle import UnpicklingError
