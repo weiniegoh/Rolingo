@@ -17,6 +17,7 @@ import altair as alt
 import joblib
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 
 
 LSTM_LABEL = "Character LSTM"
@@ -396,13 +397,64 @@ def remember_input(page: str):
     st.session_state[f"{page}_draft"] = st.session_state[f"{page}_input"]
 
 
+def _trigger_clipboard_paste(page: str):
+    st.session_state[f"{page}_paste_nonce"] = st.session_state.get(f"{page}_paste_nonce", 0) + 1
+
+
 def text_input(page: str, label: str, placeholder: str):
     # Widget state is removed when its page is hidden. Keep a separate draft.
     widget_key = f"{page}_input"
     if widget_key not in st.session_state:
         st.session_state[widget_key] = st.session_state.get(f"{page}_draft", "")
 
-    st.button("Try an example", icon=":material/lightbulb:", key=f"{page}_example", on_click=set_example, args=(page,))
+    btn_col1, btn_col2, _ = st.columns([1.3, 1.6, 4.1])
+    btn_col1.button(
+        "Try an example",
+        icon=":material/lightbulb:",
+        key=f"{page}_example",
+        on_click=set_example,
+        args=(page,),
+    )
+    btn_col2.button(
+        "Paste from clipboard",
+        icon=":material/content_paste:",
+        key=f"{page}_paste_btn",
+        on_click=_trigger_clipboard_paste,
+        args=(page,),
+    )
+
+    paste_nonce = st.session_state.get(f"{page}_paste_nonce", 0)
+    if paste_nonce > 0 and st.session_state.get(f"{page}_last_handled_nonce", 0) != paste_nonce:
+        st.session_state[f"{page}_last_handled_nonce"] = paste_nonce
+        components.html(
+            f"""
+            <script>
+            (async function() {{
+                try {{
+                    const text = await navigator.clipboard.readText();
+                    if (!text) return;
+                    const doc = window.parent.document;
+                    const labelEl = Array.from(doc.querySelectorAll('label')).find(
+                        el => el.textContent.trim() === {json.dumps(label)}
+                    );
+                    const container = labelEl ? labelEl.closest('[data-testid="stTextArea"]') : doc.querySelector('[data-testid="stTextArea"]');
+                    const textarea = container ? container.querySelector('textarea') : null;
+                    if (textarea) {{
+                        const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value").set;
+                        nativeSetter.call(textarea, text.slice(0, {MAX_INPUT_CHARS}));
+                        textarea.dispatchEvent(new Event("input", {{ bubbles: true }}));
+                        textarea.dispatchEvent(new Event("change", {{ bubbles: true }}));
+                        textarea.focus();
+                    }}
+                }} catch (err) {{
+                    console.warn("Clipboard read blocked:", err);
+                }}
+            }})();
+            </script>
+            """,
+            height=0,
+        )
+
     return st.text_area(
         label,
         key=widget_key,
