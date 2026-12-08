@@ -623,59 +623,6 @@ def show_vocabulary(entries, assets):
         st.markdown("**No explanation found**")
         st.text(", ".join(unmatched))
 
-        if glossary or entries:
-            render_learner_suggestions(unmatched, entries, glossary)
-
-
-def render_learner_suggestions(unmatched, entries, glossary):
-    if not st.checkbox("Check possible model matches", key="learner_model_matches"):
-        return
-
-    words = [word.casefold() for word in unmatched[:20]]
-    votes = [Counter() for word in words]
-    available = 0
-    with st.spinner("Checking possible lemmas…"):
-        for label in MODEL_EXPORTS:
-            path = locate_model_export(label)
-            if path is None:
-                continue
-            try:
-                predictions = predict_model(label, words, path)
-            except (ImportError, OSError, ValueError, TypeError, EOFError, RuntimeError, KeyError, UnpicklingError):
-                continue
-
-            available += 1
-            for counts, word, prediction in zip(votes, words, predictions, strict=True):
-                lemma = prediction.strip().casefold()
-                if lemma != word:
-                    counts[lemma] += 1
-
-    if available < 2:
-        st.info("Possible matches need at least two working model exports.")
-        return
-
-    candidates = []
-    for label, counts in zip(unmatched, votes):
-        for lemma, agreeing in counts.items():
-            if agreeing < 2:
-                continue
-            definition = glossary.get(lemma)
-            if definition is None and lemma in entries:
-                definition = (entries[lemma]["meaning"], entries[lemma].get("example", ""))
-            if definition is not None:
-                candidates.append({
-                    "Input": label, "Possible lemma": lemma, "Meaning of possible lemma": definition[0],
-                    "Models agreeing": f"{agreeing}/{available}",
-                })
-
-    if candidates:
-        st.caption("Possible matches are model guesses backed by an existing definition. Check the sentence before using them.")
-        st.dataframe(pd.DataFrame(candidates), hide_index=True, width="stretch")
-    else:
-        st.info("No supported match was suggested by at least two models.")
-    if len(unmatched) > len(words):
-        st.caption("Checked the first 20 unmatched words.")
-
 
 def quiz_entries_by_standard(entries):
     """Keep one reviewed entry per distinct standard form, ignoring case."""
