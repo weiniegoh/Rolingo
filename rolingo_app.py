@@ -17,6 +17,7 @@ import altair as alt
 import joblib
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 
 
 LSTM_LABEL = "Character LSTM"
@@ -522,8 +523,16 @@ def matching_entries(text, entries, spellings, glossary):
 
 
 def text_with_suggestion(text: str, word: str) -> str:
-    separator = " " if text and not text[-1].isspace() else ""
-    return text + separator + word + " "
+    cleaned = text.rstrip(" \t\r\n")
+    if not cleaned:
+        return word + " "
+    if not text[-1].isspace():
+        parts = re.split(r"(\s+)", cleaned)
+        last_token = parts[-1].casefold()
+        if word.casefold().startswith(last_token) and len(word) > len(last_token):
+            parts[-1] = word
+            return "".join(parts) + " "
+    return cleaned + " " + word + " "
 
 
 def append_suggestion(word: str):
@@ -534,15 +543,226 @@ def append_suggestion(word: str):
 
 
 def recommend_words(text, recommendations):
-    """Use the same two-word backoff and ranking evaluated in Colab Stage 8.2."""
+    """Use the same two-word backoff and ranking evaluated in Colab Stage 8.2, with prefix filtering."""
     segment = CONTEXT_BOUNDARY.split(text.casefold())[-1]
     words = TOKEN_PATTERN.findall(segment)
-    for size in range(min(2, len(words)), -1, -1):
-        context = " ".join(words[-size:]) if size else ""
+
+    typing_prefix = bool(segment) and not segment[-1].isspace() and bool(words)
+    prefix = words[-1] if typing_prefix else ""
+    context_words = words[:-1] if typing_prefix else words
+
+    for size in range(min(2, len(context_words)), -1, -1):
+        context = " ".join(context_words[-size:]) if size else ""
         candidates = recommendations.get(context)
         if isinstance(candidates, list) and candidates:
-            return [word for word in candidates if isinstance(word, str)][:3]
+            valid = [w for w in candidates if isinstance(w, str)]
+            if prefix:
+                matched = [w for w in valid if w.casefold().startswith(prefix) and len(w) > len(prefix)]
+                if matched:
+                    return matched[:3]
+            else:
+                return valid[:3]
     return []
+
+
+def render_inline_ghost_editor(text: str, recommendations: dict):
+    """Custom inline ghost-text editor with Tab-key completion."""
+    recs_json = json.dumps(recommendations, ensure_ascii=False)
+    text_json = json.dumps(text, ensure_ascii=False)
+    html_code = f"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+    <meta charset="utf-8">
+    <style>
+      * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+      body {{ font-family: "Source Sans Pro", -apple-system, BlinkMacSystemFont, sans-serif; background: transparent; }}
+      .label-row {{
+        display: flex; justify-content: space-between; align-items: center;
+        margin-bottom: 6px; font-size: 14px; color: #182d25; font-weight: 500;
+      }}
+      .hint-badge {{
+        font-size: 12px; color: #205f48; background: #e7f5ed;
+        padding: 2px 8px; border-radius: 12px; border: 1px solid #b6dcc4;
+      }}
+      .editor-wrapper {{
+        position: relative;
+        width: 100%;
+        height: 132px;
+        background: #ffffff;
+        border: 1.5px solid #adc0b4;
+        border-radius: 12px;
+        overflow: hidden;
+        transition: border-color 0.15s;
+      }}
+      .editor-wrapper:focus-within {{
+        border-color: #205f48;
+        box-shadow: 0 0 0 1px #205f48;
+      }}
+      .shared-layer {{
+        position: absolute;
+        top: 0; left: 0; right: 0; bottom: 0;
+        width: 100%; height: 100%;
+        padding: 12px 14px;
+        font-family: inherit;
+        font-size: 16px;
+        line-height: 1.55;
+        letter-spacing: normal;
+        word-wrap: break-word;
+        white-space: pre-wrap;
+        overflow-y: auto;
+        border: none;
+      }}
+      #backdrop {{
+        color: transparent;
+        pointer-events: none;
+        z-index: 1;
+      }}
+      .ghost-text {{
+        color: #94a3b8;
+        opacity: 0.75;
+      }}
+      #editor {{
+        background: transparent;
+        color: #182d25;
+        caret-color: #182d25;
+        resize: none;
+        outline: none;
+        z-index: 2;
+      }}
+      #editor::placeholder {{ color: #53645b; opacity: 1; }}
+      .footer-bar {{
+        display: flex; justify-content: space-between; align-items: center;
+        margin-top: 6px; font-size: 12.5px; color: #53645b;
+      }}
+      #tab-pill {{
+        display: none;
+        background: #e8f8ed; color: #174735; border: 1px solid #91ac9e;
+        border-radius: 6px; padding: 2px 8px; font-size: 12px; cursor: pointer;
+        font-weight: 600;
+      }}
+      #tab-pill:hover {{ background: #d7f0de; }}
+    </style>
+    </head>
+    <body>
+      <div class="label-row">
+        <span>Rojak text</span>
+        <span class="hint-badge">Press <b>Tab</b> to accept inline suggestion</span>
+      </div>
+      <div class="editor-wrapper">
+        <div id="backdrop" class="shared-layer"></div>
+        <textarea id="editor" class="shared-layer" maxlength="{MAX_INPUT_CHARS}" placeholder="Type or paste a word, phrase or sentence…"></textarea>
+      </div>
+      <div class="footer-bar">
+        <span id="status-tip">Type to see inline ghost completion (e.g. "aku nak s...")</span>
+        <button id="tab-pill" type="button">Tab ⇥ Complete</button>
+      </div>
+
+      <script>
+        const recs = {recs_json};
+        const initialText = {text_json};
+        const editor = document.getElementById("editor");
+        const backdrop = document.getElementById("backdrop");
+        const tabPill = document.getElementById("tab-pill");
+        let currentGhost = "";
+        let syncTimer = null;
+
+        editor.value = initialText;
+
+        function escapeHtml(str) {{
+          return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        }}
+
+        function getGhostCompletion(val) {{
+          if (!val) return "";
+          if (editor.selectionStart !== val.length || editor.selectionEnd !== val.length) return "";
+
+          const segments = val.toLowerCase().split(/[.!?;\\n]+/);
+          const seg = segments[segments.length - 1];
+          const tokens = seg.match(/\\d+(?:[.,]\\d+)+|[^\\W_]+(?:[-'’][^\\W_]+)*/gu) || [];
+          const endsWithSpace = /\\s$/.test(seg);
+
+          if (!endsWithSpace && tokens.length > 0) {{
+            const prefix = tokens[tokens.length - 1];
+            const ctxTokens = tokens.slice(0, -1);
+            for (let size = Math.min(2, ctxTokens.length); size >= 0; size--) {{
+              const ctx = size > 0 ? ctxTokens.slice(-size).join(" ") : "";
+              const cands = recs[ctx] || [];
+              const match = cands.find(w => w.toLowerCase().startsWith(prefix) && w.length > prefix.length);
+              if (match) return match.slice(prefix.length);
+            }}
+          }} else if (endsWithSpace && tokens.length > 0) {{
+            for (let size = Math.min(2, tokens.length); size >= 0; size--) {{
+              const ctx = size > 0 ? tokens.slice(-size).join(" ") : "";
+              const cands = recs[ctx] || [];
+              if (cands.length > 0) return cands[0];
+            }}
+          }}
+          return "";
+        }}
+
+        function updateBackdrop() {{
+          const val = editor.value;
+          currentGhost = getGhostCompletion(val);
+          backdrop.innerHTML = escapeHtml(val) + (currentGhost ? '<span class="ghost-text">' + escapeHtml(currentGhost) + '</span>' : "");
+          backdrop.scrollTop = editor.scrollTop;
+          if (currentGhost) {{
+            tabPill.style.display = "inline-block";
+            tabPill.textContent = "Tab ⇥ +" + currentGhost;
+          }} else {{
+            tabPill.style.display = "none";
+          }}
+        }}
+
+        function syncToStreamlit() {{
+          const parentDoc = window.parent.document;
+          const hiddenBox = parentDoc.querySelector('textarea[aria-label="rojak_sync_bridge"]');
+          if (hiddenBox && hiddenBox.value !== editor.value) {{
+            const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value").set;
+            nativeSetter.call(hiddenBox, editor.value);
+            hiddenBox.dispatchEvent(new Event("input", {{ bubbles: true }}));
+          }}
+        }}
+
+        function acceptGhost() {{
+          if (!currentGhost) return false;
+          editor.value = editor.value + currentGhost + " ";
+          updateBackdrop();
+          syncToStreamlit();
+          return true;
+        }}
+
+        editor.addEventListener("input", () => {{
+          updateBackdrop();
+          clearTimeout(syncTimer);
+          syncTimer = setTimeout(syncToStreamlit, 250);
+        }});
+
+        editor.addEventListener("scroll", () => {{
+          backdrop.scrollTop = editor.scrollTop;
+        }});
+
+        editor.addEventListener("click", updateBackdrop);
+        editor.addEventListener("keyup", updateBackdrop);
+
+        editor.addEventListener("keydown", (e) => {{
+          if (e.key === "Tab" && currentGhost) {{
+            e.preventDefault();
+            acceptGhost();
+          }}
+        }});
+
+        tabPill.addEventListener("click", () => {{
+          editor.focus();
+          acceptGhost();
+        }});
+
+        updateBackdrop();
+      </script>
+    </body>
+    </html>
+    """
+    components.html(html_code, height=195)
 
 
 def render_recommendations(text, assets):
@@ -566,7 +786,7 @@ def render_recommendations(text, assets):
             )
     else:
         st.caption("No suggestions for this text.")
-    st.caption("Press Ctrl+Enter or click outside the text box to refresh. Click a word to add it.")
+    st.caption("Press Tab inside the box to accept inline gray completion, or click a word below to add it on the same line.")
 
 
 def show_vocabulary(entries, assets):
@@ -1557,8 +1777,25 @@ def render_lemmatize(assets):
         unsafe_allow_html=True,
     )
 
-    entered = text_input("lemma", "Rojak text", "Type or paste a word, phrase or sentence…")
+    if "lemma_input" not in st.session_state:
+        st.session_state["lemma_input"] = st.session_state.get("lemma_draft", "")
+
+    st.button("Try an example", icon=":material/lightbulb:", key="lemma_example", on_click=set_example, args=("lemma",))
+    render_inline_ghost_editor(st.session_state["lemma_input"], assets.get("recommendations", {}))
+
+    st.markdown(
+        '<style>div[data-testid="stTextArea"]:has(textarea[aria-label="rojak_sync_bridge"]) { display: none !important; }</style>',
+        unsafe_allow_html=True,
+    )
+    entered = st.text_area(
+        "rojak_sync_bridge",
+        key="lemma_input",
+        label_visibility="collapsed",
+        on_change=remember_input,
+        args=("lemma",),
+    )
     render_recommendations(entered, assets)
+
     selected = st.multiselect("Models", list(MODEL_EXPORTS), default=list(MODEL_EXPORTS))
     resource = locate_export(PREPROCESSING_FILE)
     conditions = ["With dictionary", "Without dictionary"]
