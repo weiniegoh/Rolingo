@@ -1,7 +1,0 @@
-context,actual_next_word,suggestions,Top-3 hit
-Den ,sis,nak | baru | tak,False
-Den sis ,meh,ni | aku | la,False
-Den sis meh ,baru,very | kerja | nervous,False
-Den sis meh baru tkuar phone ,ni,ni | aku | baru,True
-WHA ,nya,nya,True
-WHA nya ,dah,dah,True
