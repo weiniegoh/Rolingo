@@ -1,0 +1,25 @@
+Model,Input condition,word,model_input,expected_lemma,predicted_lemma,Outcome
+Logistic Regression,Without dictionary,ni,ni,ini,ini,Corrected the input
+Logistic Regression,With dictionary,twisd,twisd,twist,twist,Corrected the input
+Character LSTM,Without dictionary,ado,ado,ada,ada,Corrected the input
+Character LSTM,With dictionary,yng,yng,yang,yang,Corrected the input
+Linear SVM,Without dictionary,ni,ni,ini,ini,Corrected the input
+Linear SVM,With dictionary,prfct,prfct,perfect,perfect,Corrected the input
+Logistic Regression,Without dictionary,sirius,sirius,serius,sirius,Missed a needed change
+Logistic Regression,With dictionary,sirius,sirius,serius,sirius,Missed a needed change
+Character LSTM,Without dictionary,hdp,hdp,hidup,hdp,Missed a needed change
+Character LSTM,With dictionary,hdp,hdp,hidup,hdp,Missed a needed change
+Linear SVM,Without dictionary,je,je,sahaja,je,Missed a needed change
+Linear SVM,With dictionary,je,je,sahaja,je,Missed a needed change
+Logistic Regression,Without dictionary,Majlis,Majlis,majlis,kerja,Changed an already correct input
+Logistic Regression,With dictionary,Majlis,majlis,majlis,kerja,Changed an already correct input
+Character LSTM,Without dictionary,Majlis,Majlis,majlis,malist,Changed an already correct input
+Character LSTM,With dictionary,Majlis,majlis,majlis,malist,Changed an already correct input
+Linear SVM,Without dictionary,Majlis,Majlis,majlis,maju,Changed an already correct input
+Linear SVM,With dictionary,Majlis,majlis,majlis,maju,Changed an already correct input
+Logistic Regression,Without dictionary,hdp,hdp,hidup,sedap,Changed input to the wrong lemma
+Logistic Regression,With dictionary,hdp,hdp,hidup,sedap,Changed input to the wrong lemma
+Character LSTM,Without dictionary,Flihgt,Flihgt,flight,filfb,Changed input to the wrong lemma
+Character LSTM,With dictionary,Flihgt,flihgt,flight,filfb,Changed input to the wrong lemma
+Linear SVM,Without dictionary,hdp,hdp,hidup,dp,Changed input to the wrong lemma
+Linear SVM,With dictionary,hdp,hdp,hidup,dp,Changed input to the wrong lemma

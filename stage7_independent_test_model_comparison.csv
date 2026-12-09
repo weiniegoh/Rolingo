@@ -1,0 +1,7 @@
+﻿Model,Input Condition,Correct,Total,Incorrect,Accuracy (%)
+Model 1 — Character N-gram + Logistic Regression,Without Dictionary Preprocessing,193,321,128,60.12
+Model 1 — Character N-gram + Logistic Regression,With Dictionary Preprocessing,174,321,147,54.21
+Model 2 — Character-Level LSTM Encoder-Decoder,Without Dictionary Preprocessing,177,321,144,55.14
+Model 2 — Character-Level LSTM Encoder-Decoder,With Dictionary Preprocessing,239,321,82,74.45
+Model 3 — Character N-gram + Linear SVM,Without Dictionary Preprocessing,227,321,94,70.72
+Model 3 — Character N-gram + Linear SVM,With Dictionary Preprocessing,191,321,130,59.5
