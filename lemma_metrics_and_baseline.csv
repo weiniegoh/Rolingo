@@ -1,7 +1,0 @@
-Model,Input condition,Correct,Total,Baseline_correct,Errors corrected,Errors introduced,Accuracy (%),Copy-input accuracy (%),Gain over copy input (pp)
-Logistic Regression,Without dictionary,193,321,201,65,73,60.12,62.62,-2.49
-Logistic Regression,With dictionary,174,321,267,16,109,54.21,83.18,-28.97
-Character LSTM,Without dictionary,177,321,201,11,35,55.14,62.62,-7.48
-Character LSTM,With dictionary,239,321,267,9,37,74.45,83.18,-8.72
-Linear SVM,Without dictionary,227,321,201,83,57,70.72,62.62,8.1
-Linear SVM,With dictionary,191,321,267,17,93,59.5,83.18,-23.68
