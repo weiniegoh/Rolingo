@@ -1541,7 +1541,7 @@ def render_predictions(text, results, assets, condition):
         st.markdown("### Word-by-word comparison")
         columns = {"Original word": tokens}
         if "Normalised input" in results:
-            columns["Normalised input"] = results["Normalised input"]
+            columns["Model input"] = results["Normalised input"]
         columns.update({label: results[label] for label in model_labels})
         header = "".join(f'<th scope="col">{escape(label)}</th>' for label in columns)
         rows = []
